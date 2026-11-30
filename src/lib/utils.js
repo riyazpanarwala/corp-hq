@@ -90,6 +90,17 @@ function resolveAttStatus(record) {
   return "present";
 }
 
+function sanitizeCsvCell(value) {
+  if (value == null || typeof value === "number" || typeof value === "boolean") {
+    return value ?? "";
+  }
+  const str = String(value);
+  if (/^[\t\r ]*[=+\-@]|^[\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
 function downloadCSV(rows, filename) {
   const csv  = rows.map(r => r.map(c => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -133,7 +144,7 @@ const LEAVE_CONFIG = {
 
 module.exports = {
   formatTime, formatDate, formatHours, todayStr, monthStr,
-  isWorkingDay, countWorkingDays, availableDays, resolveAttStatus, downloadCSV,
+  isWorkingDay, countWorkingDays, availableDays, resolveAttStatus, sanitizeCsvCell, downloadCSV,
   empColor, empInitials,
   LEAVE_CONFIG,
 };

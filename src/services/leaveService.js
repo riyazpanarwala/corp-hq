@@ -330,6 +330,22 @@ const leaveService = {
     };
   },
 
+  async exportAll({ userId, userIds, status }) {
+    const where = {};
+    if (userId) where.userId = userId;
+    else if (userIds) where.userId = { in: userIds };
+    if (status && status !== "all") where.status = status;
+
+    return db.leaveRequest.findMany({
+      where,
+      include: {
+        employee: { select: { id: true, name: true, department: true, avatarUrl: true } },
+        reviewedBy: { select: { id: true, name: true } },
+      },
+      orderBy: [{ appliedOn: "desc" }, { id: "desc" }],
+    });
+  },
+
   async getBalance(userId) {
     return db.leaveBalance.findUnique({ where: { userId } });
   },
