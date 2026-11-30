@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useAuthContext } from "@/components/providers/AuthProvider";
 import { Card, StatCard, Badge, Table, SectionHeader, LiveClock, Btn, Skeleton, Modal, Field } from "@/components/ui";
-import { formatTime, formatDate, formatHours, resolveAttStatus, todayStr } from "@/lib/utils";
+import { formatTime, formatDate, formatHours, resolveAttStatus, downloadCSV, todayStr } from "@/lib/utils";
 
 export default function EmployeeAttendancePage() {
   const { authFetch, socketOn } = useAuthContext();
@@ -11,6 +11,7 @@ export default function EmployeeAttendancePage() {
   const [todayRec, setTodayRec] = useState(null);
   const [elapsed, setElapsed] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [checking, setChecking] = useState(false);
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
 
@@ -213,6 +214,47 @@ export default function EmployeeAttendancePage() {
     }
   };
 
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const allRecords = [];
+      let page = 1;
+      let totalPages = 1;
+      while (page <= totalPages) {
+        const res = await authFetch(`/api/attendance?month=${month}&limit=100&page=${page}`);
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data?.error || "Failed to export attendance.", "error");
+          return;
+        }
+        allRecords.push(...(data.records || []));
+        totalPages = data.pagination?.totalPages || 1;
+        page += 1;
+      }
+
+      if (allRecords.length === 0) {
+        showToast("No attendance records to export for this month.", "info");
+        return;
+      }
+
+      const headers = ["Date", "Check In", "Check Out", "Hours", "Status", "Late (min)"];
+      const rows = allRecords.map(r => [
+        r.date,
+        formatTime(r.checkIn, r.checkInTz),
+        formatTime(r.checkOut, r.checkOutTz || r.checkInTz),
+        formatHours(r.hoursWorked),
+        r.isLate ? "Late" : r.isHalfDay ? "Half Day" : "Present",
+        r.lateMinutes || 0,
+      ]);
+      downloadCSV([headers, ...rows], `my-attendance-${month}.csv`);
+    } catch (err) {
+      showToast(err.message || "Failed to export attendance.", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const activeSession = todayRec?.sessions?.find(s => !s.checkOut) || (todayRec?.checkIn && !todayRec?.checkOut ? todayRec : null);
   const isIn = !!activeSession;
   const isDone = !isIn && !!todayRec?.checkOut;
@@ -253,8 +295,9 @@ export default function EmployeeAttendancePage() {
         title="My Attendance"
         subtitle="Check-in history and monthly stats"
         action={
-          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <input type="month" value={month} onChange={e => setMonth(e.target.value)} style={{ width: "auto" }} />
+            <Btn variant="secondary" size="sm" onClick={handleExport} loading={exporting}>Export CSV</Btn>
             <Btn variant="secondary" size="sm" onClick={() => setShowRegModal(true)}>🛠 Request Correction</Btn>
           </div>
         }

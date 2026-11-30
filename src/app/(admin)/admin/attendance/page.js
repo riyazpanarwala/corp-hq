@@ -55,6 +55,7 @@ export default function AdminAttendancePage() {
   const [users,   setUsers]   = useState([]);
   const [total,   setTotal]   = useState(0);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
 
   // null  → modal closed
   // false → adding new entry
@@ -222,16 +223,51 @@ export default function AdminAttendancePage() {
     return () => { off1(); off2(); };
   }, [socketOn, fetchRecords]);
 
-  const handleExport = () => {
-    const headers = ["Date","Employee","Department","Check In","Check Out","Hours","Status","Late (min)"];
-    const rows    = records.map(r => [
-      r.date, r.user?.name, r.user?.department,
-      formatTime(r.checkIn, r.checkInTz), formatTime(r.checkOut, r.checkOutTz || r.checkInTz),
-      formatHours(r.hoursWorked),
-      r.isLate ? "Late" : r.isHalfDay ? "Half Day" : "Present",
-      r.lateMinutes || 0,
-    ]);
-    downloadCSV([headers, ...rows], `attendance-${filters.date || "all"}.csv`);
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const allRecords = [];
+      let page = 1;
+      let totalPages = 1;
+      while (page <= totalPages) {
+        const p = new URLSearchParams();
+        p.set("scope", "team");
+        if (filters.date)             p.set("date",   filters.date);
+        if (filters.userId !== "all") p.set("userId", filters.userId);
+        if (filters.status !== "all") p.set("status", filters.status);
+        p.set("page",  String(page));
+        p.set("limit", "100");
+        const res = await authFetch(`/api/attendance?${p}`);
+        const data = await res.json();
+        if (!res.ok) {
+          toast(data?.error || "Failed to export attendance.", "error");
+          return;
+        }
+        allRecords.push(...(data.records || []));
+        totalPages = data.pagination?.totalPages || 1;
+        page += 1;
+      }
+
+      if (allRecords.length === 0) {
+        toast("No attendance records to export.", "info");
+        return;
+      }
+
+      const headers = ["Date","Employee","Department","Check In","Check Out","Hours","Status","Late (min)"];
+      const rows    = allRecords.map(r => [
+        r.date, r.user?.name, r.user?.department,
+        formatTime(r.checkIn, r.checkInTz), formatTime(r.checkOut, r.checkOutTz || r.checkInTz),
+        formatHours(r.hoursWorked),
+        r.isLate ? "Late" : r.isHalfDay ? "Half Day" : "Present",
+        r.lateMinutes || 0,
+      ]);
+      downloadCSV([headers, ...rows], `attendance-${filters.date || "all"}.csv`);
+    } catch (err) {
+      toast(err.message || "Failed to export attendance.", "error");
+    } finally {
+      setExporting(false);
+    }
   };
 
   const set = (key, val) => setFilters(f => ({ ...f, [key]: val, page: 1 }));
@@ -388,7 +424,7 @@ export default function AdminAttendancePage() {
                 <Btn onClick={openAddForm} size="sm">+ Add Time</Btn>
               </>
             )}
-            <Btn onClick={handleExport} variant="secondary" size="sm">Export CSV</Btn>
+            <Btn onClick={handleExport} variant="secondary" size="sm" loading={exporting}>Export CSV</Btn>
           </div>
         }
       />
