@@ -205,3 +205,31 @@ test("check-in rejects recent sessionless record within checkout window", async 
   );
   assert.equal(calls.created.length, 0);
 });
+
+test("deleteEntry deletes an existing attendance record", async () => {
+  const { service } = setup();
+  let deletedWhere = null;
+  const mockClient = {
+    attendance: {
+      findUnique: async ({ where }) => (where.id === 42 ? { id: 42 } : null),
+      delete: async ({ where }) => { deletedWhere = where; return { id: where.id }; },
+    },
+  };
+  const result = await service.deleteEntry(42, mockClient);
+  assert.equal(result.id, 42);
+  assert.equal(deletedWhere.id, 42);
+});
+
+test("deleteEntry throws 404 when attendance record does not exist", async () => {
+  const { service } = setup();
+  const mockClient = {
+    attendance: {
+      findUnique: async () => null,
+      delete: async () => { throw new Error("should not delete"); },
+    },
+  };
+  await assert.rejects(
+    service.deleteEntry(999, mockClient),
+    error => error.status === 404
+  );
+});
