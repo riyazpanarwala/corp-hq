@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useAuthContext } from "@/components/providers/AuthProvider";
 import { Card, Table, Badge, Btn, Modal, SectionHeader, ProgressBar, Field, Skeleton } from "@/components/ui";
-import { formatDate, countWorkingDays, availableDays, LEAVE_CONFIG } from "@/lib/utils";
+import { formatDate, countWorkingDays, availableDays, downloadCSV, LEAVE_CONFIG } from "@/lib/utils";
 
 export default function EmployeeLeavesPage() {
   const { authFetch, socketOn } = useAuthContext();
@@ -11,6 +11,7 @@ export default function EmployeeLeavesPage() {
   const [balance,     setBalance]     = useState(null);
   const [modal,       setModal]       = useState(false);
   const [loading,     setLoading]     = useState(true);
+  const [exporting,   setExporting]   = useState(false);
   const [toast,       setToast]       = useState(null);
   // FIX: track which leave id is currently being cancelled so the exact row
   // button shows a spinner and every cancel button is disabled until done.
@@ -70,6 +71,48 @@ export default function EmployeeLeavesPage() {
     }
   };
 
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const allLeaves = [];
+      let page = 1;
+      let totalPages = 1;
+      while (page <= totalPages) {
+        const res = await authFetch(`/api/leaves?limit=100&page=${page}`);
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data?.error || "Failed to export leaves.", "error");
+          return;
+        }
+        allLeaves.push(...(data.leaves || []));
+        totalPages = data.pagination?.totalPages || 1;
+        page += 1;
+      }
+
+      if (allLeaves.length === 0) {
+        showToast("No leave records to export.", "info");
+        return;
+      }
+
+      const headers = ["Type", "From", "To", "Days", "Reason", "Status", "HR Note"];
+      const rows = allLeaves.map(r => [
+        LEAVE_CONFIG[r.type]?.label || r.type,
+        formatDate(r.startDate),
+        formatDate(r.endDate),
+        r.days,
+        r.reason || "",
+        r.status || "",
+        r.reviewNote || "",
+      ]);
+      downloadCSV([headers, ...rows], "my-leaves.csv");
+    } catch (err) {
+      showToast(err.message || "Failed to export leaves.", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const avail = (key) => availableDays(balance, key);
 
   const cols = [
@@ -115,7 +158,14 @@ export default function EmployeeLeavesPage() {
       <SectionHeader
         title="My Leaves"
         subtitle="Manage your leave requests and balance"
-        action={<Btn onClick={() => setModal(true)}>+ Apply Leave</Btn>}
+        action={
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <Btn variant="secondary" size="sm" onClick={handleExport} loading={exporting}>
+              Export CSV
+            </Btn>
+            <Btn onClick={() => setModal(true)}>+ Apply Leave</Btn>
+          </div>
+        }
       />
 
       {loading ? (

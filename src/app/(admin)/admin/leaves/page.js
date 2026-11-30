@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useAuthContext } from "@/components/providers/AuthProvider";
 import { Card, Table, Badge, Btn, Modal, Tabs, SectionHeader, Avatar, Field, Skeleton, ToastStack, useToast } from "@/components/ui";
-import { formatDate, empColor, empInitials } from "@/lib/utils";
+import { formatDate, downloadCSV, empColor, empInitials } from "@/lib/utils";
 
 const LEAVE_LABELS = { CL: "Casual Leave", SL: "Sick Leave", PL: "Paid Leave" };
 const LEAVE_EMOJI  = { CL: "🏖️", SL: "🏥", PL: "💰" };
@@ -12,27 +12,38 @@ export default function AdminLeavesPage() {
   const { authFetch, socketOn, isAdmin } = useAuthContext();
   const [leaves,  setLeaves]  = useState([]);
   const [counts,  setCounts]  = useState({});
+  const [users,   setUsers]   = useState([]);
+  const [selectedUserId, setSelectedUserId] = useState("all");
   const [tab,     setTab]     = useState("PENDING");
   const [review,  setReview]  = useState(null);
   const [note,    setNote]    = useState("");
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [reviewingAction, setReviewingAction] = useState(null);
   const [recordModal, setRecordModal] = useState(false);
   const { toasts, toast, remove } = useToast();
 
+  useEffect(() => {
+    authFetch("/api/users")
+      .then(res => res.json())
+      .then(data => setUsers((data.users || []).filter(u => u.isActive !== false)))
+      .catch(() => {});
+  }, [authFetch]);
+
   const fetchLeaves = useCallback(async () => {
     setLoading(true);
+    const userParam = selectedUserId !== "all" ? `&userId=${selectedUserId}` : "";
     const [tabRes, pendRes, appRes, rejRes] = await Promise.all([
-      authFetch(`/api/leaves?scope=team&status=${tab}&limit=50`),
-      authFetch("/api/leaves?scope=team&status=PENDING&limit=1"),
-      authFetch("/api/leaves?scope=team&status=APPROVED&limit=1"),
-      authFetch("/api/leaves?scope=team&status=REJECTED&limit=1"),
+      authFetch(`/api/leaves?scope=team&status=${tab}&limit=50${userParam}`),
+      authFetch(`/api/leaves?scope=team&status=PENDING&limit=1${userParam}`),
+      authFetch(`/api/leaves?scope=team&status=APPROVED&limit=1${userParam}`),
+      authFetch(`/api/leaves?scope=team&status=REJECTED&limit=1${userParam}`),
     ]);
     const [tabData, p, a, r] = await Promise.all([tabRes.json(), pendRes.json(), appRes.json(), rejRes.json()]);
     setLeaves(tabData.leaves || []);
     setCounts({ PENDING: p.pagination?.total || 0, APPROVED: a.pagination?.total || 0, REJECTED: r.pagination?.total || 0 });
     setLoading(false);
-  }, [tab, authFetch]);
+  }, [tab, selectedUserId, authFetch]);
 
   useEffect(() => { fetchLeaves(); }, [fetchLeaves]);
 
@@ -94,6 +105,56 @@ export default function AdminLeavesPage() {
     return { success: true };
   };
 
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const userParam = selectedUserId !== "all" ? `&userId=${selectedUserId}` : "";
+      const allLeaves = [];
+      let page = 1;
+      let totalPages = 1;
+      while (page <= totalPages) {
+        const res = await authFetch(`/api/leaves?scope=team&status=${tab}&limit=100&page=${page}${userParam}`);
+        const data = await res.json();
+        if (!res.ok) {
+          toast(data?.error || "Failed to export leaves.", "error");
+          return;
+        }
+        allLeaves.push(...(data.leaves || []));
+        totalPages = data.pagination?.totalPages || 1;
+        page += 1;
+      }
+
+      if (allLeaves.length === 0) {
+        toast("No leave records to export.", "info");
+        return;
+      }
+
+      const headers = ["Employee", "Department", "Type", "From", "To", "Days", "Reason", "Status", "Review Note"];
+      const rows = allLeaves.map(r => [
+        r.employee?.name || "",
+        r.employee?.department || "",
+        LEAVE_LABELS[r.type] || r.type,
+        formatDate(r.startDate),
+        formatDate(r.endDate),
+        r.days,
+        r.reason || "",
+        r.status || "",
+        r.reviewNote || "",
+      ]);
+
+      const selectedEmp = users.find(u => String(u.id) === String(selectedUserId));
+      const empSlug = selectedEmp
+        ? (selectedEmp.name || `emp-${selectedUserId}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+        : "all";
+      downloadCSV([headers, ...rows], `leaves-${empSlug}-${tab.toLowerCase()}.csv`);
+    } catch (err) {
+      toast(err.message || "Failed to export leaves.", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const TABS = [
     { id: "PENDING",  label: "Pending",  count: counts.PENDING  || 0 },
     { id: "APPROVED", label: "Approved", count: counts.APPROVED || 0 },
@@ -130,9 +191,34 @@ export default function AdminLeavesPage() {
       <SectionHeader
         title="Leave Requests"
         subtitle="Review and manage employee leaves"
-        action={isAdmin ? <Btn onClick={() => setRecordModal(true)}>+ Record Past Leave</Btn> : null}
+        action={
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <Btn variant="secondary" size="sm" onClick={handleExport} loading={exporting}>
+              Export CSV
+            </Btn>
+            {isAdmin ? <Btn onClick={() => setRecordModal(true)}>+ Record Past Leave</Btn> : null}
+          </div>
+        }
       />
-      <Tabs tabs={TABS} active={tab} onChange={setTab} />
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+        <Tabs tabs={TABS} active={tab} onChange={setTab} />
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <select
+            value={selectedUserId}
+            onChange={e => setSelectedUserId(e.target.value)}
+            style={{ width: "auto", minWidth: 180 }}
+            aria-label="Filter by employee"
+          >
+            <option value="all">All Employees</option>
+            {users.map(u => (
+              <option key={u.id} value={u.id}>{u.name}</option>
+            ))}
+          </select>
+          {selectedUserId !== "all" && (
+            <Btn variant="ghost" size="sm" onClick={() => setSelectedUserId("all")}>Clear</Btn>
+          )}
+        </div>
+      </div>
       <Card>
         {loading ? <Skeleton height={300} /> : <Table cols={cols} rows={leaves} emptyMsg="No leave requests found." />}
       </Card>
