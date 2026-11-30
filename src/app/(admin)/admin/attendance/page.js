@@ -66,6 +66,7 @@ export default function AdminAttendancePage() {
   const [timeForm,  setTimeForm]  = useState(() => defaultTimeForm(todayStr()));
   const [timeError, setTimeError] = useState("");
   const [savingTime, setSavingTime] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [showOfficeModal, setShowOfficeModal] = useState(false);
   const [offices, setOffices] = useState([]);
   const [loadingOffices, setLoadingOffices] = useState(false);
@@ -306,9 +307,38 @@ export default function AdminAttendancePage() {
   };
 
   const closeTimeForm = () => {
-    if (savingTime) return;
+    if (savingTime || deletingId) return;
     setShowTimeForm(false);
     setEditingRecord(null);
+  };
+
+  const deleteEntry = async (record) => {
+    if (!record?.id || deletingId) return;
+    const label = `${record.user?.name || "this employee"} on ${formatDate(record.date)}`;
+    if (!confirm(`Delete attendance entry for ${label}?`)) return;
+
+    setDeletingId(record.id);
+    setTimeError("");
+    try {
+      const res = await authFetch(`/api/attendance/${record.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Could not delete attendance entry.");
+      }
+
+      if (editingRecord?.id === record.id) {
+        setShowTimeForm(false);
+        setEditingRecord(null);
+      }
+      await fetchRecords();
+      toast("Attendance entry deleted.", "info");
+    } catch (err) {
+      const msg = err.message || "Could not delete attendance entry.";
+      if (showTimeForm) setTimeError(msg);
+      toast(msg, "error");
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const saveTimeDetails = async (e) => {
@@ -400,14 +430,27 @@ export default function AdminAttendancePage() {
     ...(isAdmin ? [{
       key: "edit", label: "",
       render: r => (
-        <Btn
-          size="xs"
-          variant="ghost"
-          onClick={() => openEditForm(r)}
-          title="Edit this attendance entry"
-        >
-          ✏️ Edit
-        </Btn>
+        <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+          <Btn
+            size="xs"
+            variant="ghost"
+            onClick={() => openEditForm(r)}
+            title="Edit this attendance entry"
+            disabled={deletingId === r.id}
+          >
+            ✏️ Edit
+          </Btn>
+          <Btn
+            size="xs"
+            variant="ghost"
+            onClick={() => deleteEntry(r)}
+            title="Delete this attendance entry"
+            loading={deletingId === r.id}
+            style={{ color: "var(--danger)" }}
+          >
+            🗑️ Delete
+          </Btn>
+        </div>
       ),
     }] : []),
   ];
@@ -552,11 +595,23 @@ export default function AdminAttendancePage() {
               </div>
             )}
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
-              <Btn variant="ghost" onClick={closeTimeForm} disabled={savingTime}>Cancel</Btn>
-              <Btn type="submit" loading={savingTime}>
-                {isEditing ? "Update Entry" : "Save Time"}
-              </Btn>
+            <div style={{ display: "flex", justifyContent: isEditing ? "space-between" : "flex-end", alignItems: "center", gap: 10 }}>
+              {isEditing && (
+                <Btn
+                  variant="danger"
+                  onClick={() => deleteEntry(editingRecord)}
+                  disabled={savingTime}
+                  loading={deletingId === editingRecord.id}
+                >
+                  Delete Entry
+                </Btn>
+              )}
+              <div style={{ display: "flex", gap: 10 }}>
+                <Btn variant="ghost" onClick={closeTimeForm} disabled={savingTime || !!deletingId}>Cancel</Btn>
+                <Btn type="submit" loading={savingTime} disabled={!!deletingId}>
+                  {isEditing ? "Update Entry" : "Save Time"}
+                </Btn>
+              </div>
             </div>
           </form>
         </Modal>

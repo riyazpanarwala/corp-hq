@@ -851,6 +851,24 @@ const attendanceService = {
       avgHours: e.present ? Math.round((e.totalHours / e.present) * 10) / 10 : 0,
     }));
   },
+
+  /**
+   * Deletes an attendance record (and its cascaded sessions) by ID.
+   *
+   * @param {number} id - Attendance record ID
+   * @param {object} [client=db] - Prisma client or transaction
+   * @returns {Promise<{ id: number }>} Deleted record ID
+   */
+  async deleteEntry(id, client = db) {
+    const existing = await client.attendance.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) throw new ApiError("Attendance record not found", 404);
+
+    await client.attendance.delete({ where: { id } });
+    return { id };
+  },
 };
 
 module.exports = { attendanceService, zonedDateTimeToUtc };
