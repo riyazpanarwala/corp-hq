@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useAuthContext } from "@/components/providers/AuthProvider";
 import { Card, StatCard, Badge, Table, SectionHeader, LiveClock, Btn, Skeleton, Modal, Field } from "@/components/ui";
-import { formatTime, formatDate, formatHours, resolveAttStatus, downloadCSV, todayStr } from "@/lib/utils";
+import { formatTime, formatDate, formatHours, resolveAttStatus, sanitizeCsvCell, downloadCSV, todayStr } from "@/lib/utils";
 
 export default function EmployeeAttendancePage() {
   const { authFetch, socketOn } = useAuthContext();
@@ -240,11 +240,11 @@ export default function EmployeeAttendancePage() {
 
       const headers = ["Date", "Check In", "Check Out", "Hours", "Status", "Late (min)"];
       const rows = allRecords.map(r => [
-        r.date,
-        formatTime(r.checkIn, r.checkInTz),
-        formatTime(r.checkOut, r.checkOutTz || r.checkInTz),
-        formatHours(r.hoursWorked),
-        r.isLate ? "Late" : r.isHalfDay ? "Half Day" : "Present",
+        sanitizeCsvCell(r.date),
+        sanitizeCsvCell(formatTime(r.checkIn, r.checkInTz)),
+        sanitizeCsvCell(formatTime(r.checkOut, r.checkOutTz || r.checkInTz)),
+        sanitizeCsvCell(formatHours(r.hoursWorked)),
+        sanitizeCsvCell(r.isLate ? "Late" : r.isHalfDay ? "Half Day" : "Present"),
         r.lateMinutes || 0,
       ]);
       downloadCSV([headers, ...rows], `my-attendance-${month}.csv`);

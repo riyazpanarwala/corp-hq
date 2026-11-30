@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useAuthContext } from "@/components/providers/AuthProvider";
 import { Card, Table, Badge, Btn, SectionHeader, Skeleton, Avatar, Modal, Field, ToastStack, useToast } from "@/components/ui";
-import { formatTime, formatDate, formatHours, resolveAttStatus, downloadCSV, empColor, empInitials, todayStr } from "@/lib/utils";
+import { formatTime, formatDate, formatHours, resolveAttStatus, sanitizeCsvCell, downloadCSV, empColor, empInitials, todayStr } from "@/lib/utils";
 
 const defaultTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
@@ -256,10 +256,13 @@ export default function AdminAttendancePage() {
 
       const headers = ["Date","Employee","Department","Check In","Check Out","Hours","Status","Late (min)"];
       const rows    = allRecords.map(r => [
-        r.date, r.user?.name, r.user?.department,
-        formatTime(r.checkIn, r.checkInTz), formatTime(r.checkOut, r.checkOutTz || r.checkInTz),
-        formatHours(r.hoursWorked),
-        r.isLate ? "Late" : r.isHalfDay ? "Half Day" : "Present",
+        sanitizeCsvCell(r.date),
+        sanitizeCsvCell(r.user?.name),
+        sanitizeCsvCell(r.user?.department),
+        sanitizeCsvCell(formatTime(r.checkIn, r.checkInTz)),
+        sanitizeCsvCell(formatTime(r.checkOut, r.checkOutTz || r.checkInTz)),
+        sanitizeCsvCell(formatHours(r.hoursWorked)),
+        sanitizeCsvCell(r.isLate ? "Late" : r.isHalfDay ? "Half Day" : "Present"),
         r.lateMinutes || 0,
       ]);
       downloadCSV([headers, ...rows], `attendance-${filters.date || "all"}.csv`);

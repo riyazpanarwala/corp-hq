@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useAuthContext } from "@/components/providers/AuthProvider";
 import { Card, Table, Badge, Btn, Modal, SectionHeader, ProgressBar, Field, Skeleton } from "@/components/ui";
-import { formatDate, countWorkingDays, availableDays, downloadCSV, LEAVE_CONFIG } from "@/lib/utils";
+import { formatDate, countWorkingDays, availableDays, sanitizeCsvCell, downloadCSV, LEAVE_CONFIG } from "@/lib/utils";
 
 export default function EmployeeLeavesPage() {
   const { authFetch, socketOn } = useAuthContext();
@@ -75,21 +75,14 @@ export default function EmployeeLeavesPage() {
     if (exporting) return;
     setExporting(true);
     try {
-      const allLeaves = [];
-      let page = 1;
-      let totalPages = 1;
-      while (page <= totalPages) {
-        const res = await authFetch(`/api/leaves?limit=100&page=${page}`);
-        const data = await res.json();
-        if (!res.ok) {
-          showToast(data?.error || "Failed to export leaves.", "error");
-          return;
-        }
-        allLeaves.push(...(data.leaves || []));
-        totalPages = data.pagination?.totalPages || 1;
-        page += 1;
+      const res = await authFetch("/api/leaves/export");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data?.error || "Failed to export leaves.", "error");
+        return;
       }
 
+      const allLeaves = data.leaves || [];
       if (allLeaves.length === 0) {
         showToast("No leave records to export.", "info");
         return;
@@ -97,13 +90,13 @@ export default function EmployeeLeavesPage() {
 
       const headers = ["Type", "From", "To", "Days", "Reason", "Status", "HR Note"];
       const rows = allLeaves.map(r => [
-        LEAVE_CONFIG[r.type]?.label || r.type,
-        formatDate(r.startDate),
-        formatDate(r.endDate),
+        sanitizeCsvCell(LEAVE_CONFIG[r.type]?.label || r.type),
+        sanitizeCsvCell(formatDate(r.startDate)),
+        sanitizeCsvCell(formatDate(r.endDate)),
         r.days,
-        r.reason || "",
-        r.status || "",
-        r.reviewNote || "",
+        sanitizeCsvCell(r.reason || ""),
+        sanitizeCsvCell(r.status || ""),
+        sanitizeCsvCell(r.reviewNote || ""),
       ]);
       downloadCSV([headers, ...rows], "my-leaves.csv");
     } catch (err) {
